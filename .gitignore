@@ -22,10 +22,10 @@ ENV/
 # It is best practice to not commit datasets and large trained models to version control.
 # The pipeline will automatically regenerate synthetic data and models if these are missing.
 models/*.pkl
-models/*.joblib
+
 outputs/*.png
 outputs/*.json
-data/*.csv
+
 data/*.zip
 
 # OS generated files
