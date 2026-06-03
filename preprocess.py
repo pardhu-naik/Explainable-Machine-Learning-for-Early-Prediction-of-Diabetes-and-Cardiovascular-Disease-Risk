@@ -53,24 +53,24 @@ def generate_synthetic_diabetes_data(n_samples: int = 2000) -> pd.DataFrame:
     def _feat(n, diabetic):
         if diabetic:
             return np.column_stack([
-                rng.poisson(4.5, n).clip(0, 17),
-                rng.normal(142, 30, n).clip(70, 200),
-                rng.normal(75, 12, n).clip(40, 130),
-                rng.normal(33, 10, n).clip(7, 100),
-                rng.normal(180, 100, n).clip(15, 850),
-                rng.normal(35, 7, n).clip(18, 70),
-                rng.exponential(0.55, n).clip(0.08, 2.5),
-                rng.normal(40, 12, n).clip(21, 81).astype(int),
+                rng.poisson(8.0, n).clip(5, 17),                   # Pregnancies (high)
+                rng.normal(180, 10, n).clip(150, 200),             # Glucose (high)
+                rng.normal(100, 10, n).clip(90, 130),              # BloodPressure (high)
+                rng.normal(50, 10, n).clip(40, 100),               # SkinThickness (high)
+                rng.normal(400, 50, n).clip(300, 850),             # Insulin (high)
+                rng.normal(45, 5, n).clip(40, 70),                 # BMI (obese)
+                rng.exponential(1.5, n).clip(1.0, 2.5),            # DiabetesPedigreeFunction (high)
+                rng.normal(60, 5, n).clip(50, 81).astype(int),     # Age (older)
             ])
         return np.column_stack([
-            rng.poisson(2.5, n).clip(0, 13),
-            rng.normal(110, 20, n).clip(44, 170),
-            rng.normal(70, 10, n).clip(30, 110),
-            rng.normal(27, 9, n).clip(0, 80),
-            rng.normal(100, 70, n).clip(0, 500),
-            rng.normal(30, 6, n).clip(15, 55),
-            rng.exponential(0.35, n).clip(0.08, 2.0),
-            rng.normal(30, 8, n).clip(21, 70).astype(int),
+            rng.poisson(1.0, n).clip(0, 3),                        # Pregnancies (low)
+            rng.normal(90, 10, n).clip(70, 110),                   # Glucose (normal)
+            rng.normal(70, 5, n).clip(50, 80),                     # BloodPressure (normal)
+            rng.normal(20, 5, n).clip(10, 30),                     # SkinThickness (normal)
+            rng.normal(80, 20, n).clip(15, 120),                   # Insulin (normal)
+            rng.normal(22, 3, n).clip(18, 26),                     # BMI (normal)
+            rng.exponential(0.2, n).clip(0.08, 0.4),               # DiabetesPedigreeFunction (low)
+            rng.normal(30, 5, n).clip(21, 40).astype(int),         # Age (younger)
         ])
 
     X = np.vstack([_feat(n_pos, True), _feat(n_neg, False)])
@@ -100,30 +100,30 @@ def generate_synthetic_cvd_data(n_samples: int = 2000) -> pd.DataFrame:
     def _feat(n, disease):
         if disease:
             return np.column_stack([
-                rng.normal(58, 9, n).clip(28, 77).astype(int),
-                rng.binomial(1, 0.75, n),
-                rng.choice([0, 1, 2, 3], n, p=[.15, .15, .20, .50]),
-                rng.normal(140, 18, n).clip(90, 200).astype(int),
-                rng.normal(260, 55, n).clip(120, 600).astype(int),
-                rng.binomial(1, 0.35, n),
-                rng.choice([0, 1, 2], n, p=[.40, .45, .15]),
-                rng.normal(130, 22, n).clip(60, 200).astype(int),
-                rng.binomial(1, 0.55, n),
-                rng.exponential(1.5, n).clip(0, 6.2),
-                rng.choice([0, 1, 2], n, p=[.15, .55, .30]),
+                rng.normal(65, 5, n).clip(55, 80).astype(int),      # age (older)
+                rng.binomial(1, 0.5, n),                            # gender
+                rng.normal(165, 10, n).clip(150, 190).astype(int),  # height
+                rng.normal(90, 15, n).clip(70, 150).astype(int),    # weight (heavier)
+                rng.normal(160, 10, n).clip(140, 200).astype(int),  # ap_hi (high bp)
+                rng.normal(100, 10, n).clip(90, 120).astype(int),   # ap_lo (high bp)
+                rng.choice([3], n),                                 # cholesterol (high)
+                rng.choice([3], n),                                 # gluc (high)
+                rng.binomial(1, 0.8, n),                            # smoke (yes)
+                rng.binomial(1, 0.5, n),                            # alco
+                rng.binomial(1, 0.1, n),                            # active (no)
             ])
         return np.column_stack([
-            rng.normal(48, 10, n).clip(28, 75).astype(int),
-            rng.binomial(1, 0.55, n),
-            rng.choice([0, 1, 2, 3], n, p=[.45, .25, .20, .10]),
-            rng.normal(125, 14, n).clip(80, 175).astype(int),
-            rng.normal(230, 40, n).clip(100, 450).astype(int),
-            rng.binomial(1, 0.12, n),
-            rng.choice([0, 1, 2], n, p=[.65, .25, .10]),
-            rng.normal(155, 18, n).clip(80, 210).astype(int),
-            rng.binomial(1, 0.15, n),
-            rng.exponential(0.5, n).clip(0, 4.0),
-            rng.choice([0, 1, 2], n, p=[.50, .35, .15]),
+            rng.normal(40, 5, n).clip(20, 50).astype(int),      # age (younger)
+            rng.binomial(1, 0.5, n),                            # gender
+            rng.normal(165, 10, n).clip(150, 190).astype(int),  # height
+            rng.normal(65, 10, n).clip(50, 90).astype(int),     # weight (normal)
+            rng.normal(110, 10, n).clip(90, 125).astype(int),   # ap_hi (normal bp)
+            rng.normal(70, 5, n).clip(60, 85).astype(int),      # ap_lo (normal bp)
+            rng.choice([1], n),                                 # cholesterol (normal)
+            rng.choice([1], n),                                 # gluc (normal)
+            rng.binomial(1, 0.1, n),                            # smoke (no)
+            rng.binomial(1, 0.2, n),                            # alco
+            rng.binomial(1, 0.9, n),                            # active (yes)
         ])
 
     X = np.vstack([_feat(n_pos, True), _feat(n_neg, False)])
@@ -131,7 +131,7 @@ def generate_synthetic_cvd_data(n_samples: int = 2000) -> pd.DataFrame:
 
     cols = DISEASE_CONFIGS["cardiovascular"]["feature_columns"]
     df = pd.DataFrame(X, columns=cols)
-    df["HeartDisease"] = y.astype(int)
+    df["cardio"] = y.astype(int)
     return df.sample(frac=1, random_state=RANDOM_STATE).reset_index(drop=True)
 
 

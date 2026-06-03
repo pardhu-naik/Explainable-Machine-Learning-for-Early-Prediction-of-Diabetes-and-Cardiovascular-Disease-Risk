@@ -11,7 +11,6 @@
 ├── preprocess.py        # Data loading, imputation, scaling, SMOTE
 ├── train.py             # Model training with Optuna hyperparameter tuning
 ├── explain.py           # SHAP & LIME explainability layer
-├── app.py               # Streamlit clinical dashboard
 ├── run_pipeline.py      # End-to-end pipeline runner
 ├── requirements.txt     # Python dependencies
 ├── data/                # Clinical datasets (auto-generated if empty)
@@ -40,11 +39,6 @@ python run_pipeline.py --disease cardiovascular
 python run_pipeline.py --disease all
 ```
 
-### 3. Launch Dashboard
-
-```bash
-streamlit run app.py
-```
 
 ## 🔬 Pipeline Overview
 
@@ -65,10 +59,6 @@ streamlit run app.py
 - **SHAP**: Global feature importance (beeswarm + bar) and local force/waterfall plots.
 - **LIME**: Instance-level interpretable explanations for individual patients.
 
-### Dashboard (`app.py`)
-- Interactive sidebar for patient data input.
-- Real-time risk prediction with probability display.
-- SHAP and LIME visualisations embedded directly in the UI.
 
 ## 🧪 Datasets
 
@@ -118,7 +108,6 @@ To use your own data, place a CSV file in the `data/` folder named:
 | Hyperparameter Tuning | Optuna (Bayesian TPE) |
 | Class Balancing | SMOTE (imbalanced-learn) |
 | Explainability | SHAP, LIME |
-| Web Dashboard | Streamlit |
 | Model Persistence | Joblib |
 
 ## 📜 License

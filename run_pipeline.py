@@ -101,9 +101,7 @@ def main():
 
     print("\n" + "=" * 65)
     print("  ALL PIPELINES COMPLETE")
-    print("  Launch the dashboard:")
-    print("     streamlit run app.py")
-    print("=" * 65)
+    print("=================================================================")
 
 
 if __name__ == "__main__":

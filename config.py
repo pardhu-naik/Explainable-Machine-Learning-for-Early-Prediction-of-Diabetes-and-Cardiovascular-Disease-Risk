@@ -30,8 +30,8 @@ RANDOM_STATE = 42
 # ─────────────────────────────────────────────────────────────
 N_SPLITS = 5            # Stratified K-Fold splits
 TEST_SIZE = 0.20        # Hold-out test ratio
-OPTUNA_N_TRIALS = 20    # Bayesian optimisation trials per model
-OPTUNA_TIMEOUT = 300    # Max seconds per Optuna study
+OPTUNA_N_TRIALS = 10    # Bayesian optimisation trials per model
+OPTUNA_TIMEOUT = 60     # Max seconds per Optuna study
 
 # ─────────────────────────────────────────────────────────────
 # Disease-Specific Feature Configurations

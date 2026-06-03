@@ -177,6 +177,8 @@ def train_and_optimise(
     # ── 2. Optuna studies ────────────────────────────────────
     objectives = {
         "XGBoost": _xgb_objective,
+        "RandomForest": _rf_objective,
+        "HistGradientBoosting": _hgb_objective,
     }
 
     best_models: Dict[str, Any] = {}
@@ -244,8 +246,16 @@ def train_and_optimise(
         model.fit(X_res, y_res)
         best_models[name] = model
 
-    # ── 3. (Skipped Ensemble since only XGBoost) ─────────────
-    # ensemble logic removed
+    # ── 3. Build Soft-Voting Ensemble ─────────────
+    print("\n[ENSEMBLE] Building Voting Classifier ...")
+    estimators = [(name, model) for name, model in best_models.items()]
+    ensemble = VotingClassifier(estimators=estimators, voting="soft")
+    
+    sm = SMOTE(random_state=RANDOM_STATE)
+    X_res, y_res = sm.fit_resample(X_train, y_train)
+    ensemble.fit(X_res, y_res)
+    best_models["Ensemble"] = ensemble
+    print("   [OK] Ensemble built and fitted.")
 
     # ── 4. Evaluate models on hold-out test set ──────────
     print("\n" + "─" * 65)
