@@ -33,11 +33,11 @@ def run_for_disease(disease_type: str):
 
     t0 = time.time()
 
-    # ── Step 1: Train (preprocessing is called internally) ───
+    #  Step 1: Train (preprocessing is called internally) 
     from train import train_and_optimise
     result = train_and_optimise(disease_type)
 
-    # ── Step 2: Generate XAI Plots ───────────────────────────
+    #  Step 2: Generate XAI Plots 
     print("\n" + "-" * 65)
     print("  GENERATING EXPLAINABILITY PLOTS")
     print("-" * 65)

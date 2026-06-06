@@ -38,7 +38,9 @@ from sklearn.ensemble import (
     RandomForestClassifier,
     HistGradientBoostingClassifier,
     VotingClassifier,
+    StackingClassifier,
 )
+from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold, cross_val_score
 from sklearn.metrics import (
     accuracy_score,
@@ -50,7 +52,10 @@ from sklearn.metrics import (
     confusion_matrix,
 )
 from xgboost import XGBClassifier
+from lightgbm import LGBMClassifier
+from catboost import CatBoostClassifier
 from imblearn.over_sampling import SMOTE
+from imblearn.combine import SMOTEENN
 
 from config import (
     MODEL_DIR, OUTPUT_DIR, RANDOM_STATE,
@@ -61,15 +66,14 @@ from preprocess import preprocess_pipeline
 optuna.logging.set_verbosity(optuna.logging.WARNING)
 
 
-# ═══════════════════════════════════════════════════════════════
 #  SMOTE-AWARE CROSS-VALIDATION SCORER
-# ═══════════════════════════════════════════════════════════════
 
 def smote_cv_score(
     model,
     X: np.ndarray,
     y: np.ndarray,
     n_splits: int = N_SPLITS,
+    apply_smote: bool = True
 ) -> float:
     """
     Stratified K-Fold with SMOTE applied only inside each training
@@ -83,19 +87,20 @@ def smote_cv_score(
         X_tr, X_val = X[train_idx], X[val_idx]
         y_tr, y_val = y[train_idx], y[val_idx]
 
-        sm = SMOTE(random_state=RANDOM_STATE)
-        X_tr_res, y_tr_res = sm.fit_resample(X_tr, y_tr)
+        if apply_smote:
+            sm_enn = SMOTEENN(random_state=RANDOM_STATE)
+            X_tr_res, y_tr_res = sm_enn.fit_resample(X_tr, y_tr)
+        else:
+            X_tr_res, y_tr_res = X_tr, y_tr
 
         model.fit(X_tr_res, y_tr_res)
         scores.append(accuracy_score(y_val, model.predict(X_val)))
     return float(np.mean(scores))
 
 
-# ═══════════════════════════════════════════════════════════════
 #  OPTUNA OBJECTIVES (one per algorithm family)
-# ═══════════════════════════════════════════════════════════════
 
-def _rf_objective(trial, X, y):
+def _rf_objective(trial, X, y, apply_smote=True):
     """Bayesian search space for Random Forest."""
     params = dict(
         n_estimators=trial.suggest_int("n_estimators", 200, 1200),
@@ -109,10 +114,10 @@ def _rf_objective(trial, X, y):
         random_state=RANDOM_STATE,
         n_jobs=-1,
     )
-    return smote_cv_score(RandomForestClassifier(**params), X, y)
+    return smote_cv_score(RandomForestClassifier(**params), X, y, apply_smote=apply_smote)
 
 
-def _xgb_objective(trial, X, y):
+def _xgb_objective(trial, X, y, apply_smote=True):
     """Bayesian search space for XGBoost."""
     params = dict(
         n_estimators=trial.suggest_int("n_estimators", 200, 1200),
@@ -129,10 +134,10 @@ def _xgb_objective(trial, X, y):
         random_state=RANDOM_STATE,
         n_jobs=-1,
     )
-    return smote_cv_score(XGBClassifier(**params), X, y)
+    return smote_cv_score(XGBClassifier(**params), X, y, apply_smote=apply_smote)
 
 
-def _hgb_objective(trial, X, y):
+def _hgb_objective(trial, X, y, apply_smote=True):
     """Bayesian search space for HistGradientBoosting."""
     params = dict(
         max_iter=trial.suggest_int("max_iter", 200, 1500),
@@ -143,12 +148,43 @@ def _hgb_objective(trial, X, y):
         l2_regularization=trial.suggest_float("l2", 1e-8, 10.0, log=True),
         random_state=RANDOM_STATE,
     )
-    return smote_cv_score(HistGradientBoostingClassifier(**params), X, y)
+    return smote_cv_score(HistGradientBoostingClassifier(**params), X, y, apply_smote=apply_smote)
+
+def _lgbm_objective(trial, X, y, apply_smote=True):
+    """Bayesian search space for LightGBM."""
+    params = dict(
+        n_estimators=trial.suggest_int("n_estimators", 200, 1500),
+        max_depth=trial.suggest_int("max_depth", 3, 15),
+        learning_rate=trial.suggest_float("lr", 0.005, 0.3, log=True),
+        num_leaves=trial.suggest_int("num_leaves", 20, 150),
+        min_child_samples=trial.suggest_int("min_child_samples", 5, 50),
+        subsample=trial.suggest_float("subsample", 0.5, 1.0),
+        colsample_bytree=trial.suggest_float("colsample", 0.5, 1.0),
+        reg_alpha=trial.suggest_float("alpha", 1e-8, 10.0, log=True),
+        reg_lambda=trial.suggest_float("lam", 1e-8, 10.0, log=True),
+        random_state=RANDOM_STATE,
+        n_jobs=-1,
+        verbose=-1
+    )
+    return smote_cv_score(LGBMClassifier(**params), X, y, apply_smote=apply_smote)
 
 
-# ═══════════════════════════════════════════════════════════════
+def _catboost_objective(trial, X, y, apply_smote=True):
+    """Bayesian search space for CatBoost."""
+    params = dict(
+        iterations=trial.suggest_int("iterations", 200, 1500),
+        depth=trial.suggest_int("depth", 3, 10),
+        learning_rate=trial.suggest_float("lr", 0.005, 0.3, log=True),
+        l2_leaf_reg=trial.suggest_float("l2_leaf_reg", 1e-8, 10.0, log=True),
+        random_strength=trial.suggest_float("random_strength", 1e-8, 10.0, log=True),
+        bagging_temperature=trial.suggest_float("bagging_temperature", 0.0, 1.0),
+        random_state=RANDOM_STATE,
+        verbose=False,
+        thread_count=-1
+    )
+    return smote_cv_score(CatBoostClassifier(**params), X, y, apply_smote=apply_smote)
+
 #  TRAINING ORCHESTRATOR
-# ═══════════════════════════════════════════════════════════════
 
 def train_and_optimise(
     disease_type: str = "diabetes",
@@ -162,11 +198,12 @@ def train_and_optimise(
       4. Evaluate on hold-out test set
       5. Persist best model, metrics, and artefacts
     """
-    print("=" * 65)
-    print(f"  TRAINING PIPELINE — {disease_type.upper()}")
-    print("=" * 65)
+    print("\n" + "-" * 65)
+    print(f"  FINAL RESULTS - {disease_type.upper()}")
+    print("-" * 65)
 
-    # ── 1. Preprocess ────────────────────────────────────────
+    #  1. Preprocess 
+    apply_smote = (disease_type == "diabetes")
     data = preprocess_pipeline(disease_type, data_path, apply_smote=False)
     X_train = data["X_train"]
     X_test = data["X_test"]
@@ -174,8 +211,10 @@ def train_and_optimise(
     y_test = data["y_test"]
     feat_names = data["feature_names"]
 
-    # ── 2. Optuna studies ────────────────────────────────────
+    #  2. Optuna studies 
     objectives = {
+        "LightGBM": _lgbm_objective,
+        "CatBoost": _catboost_objective,
         "XGBoost": _xgb_objective,
         "RandomForest": _rf_objective,
         "HistGradientBoosting": _hgb_objective,
@@ -192,7 +231,7 @@ def train_and_optimise(
             sampler=optuna.samplers.TPESampler(seed=RANDOM_STATE),
         )
         study.optimize(
-            lambda trial: obj_fn(trial, X_train, y_train),
+            lambda trial: obj_fn(trial, X_train, y_train, apply_smote=apply_smote),
             n_trials=OPTUNA_N_TRIALS,
             timeout=OPTUNA_TIMEOUT,
             show_progress_bar=True,
@@ -229,6 +268,29 @@ def train_and_optimise(
                 use_label_encoder=False,
                 random_state=RANDOM_STATE, n_jobs=-1,
             )
+        elif name == "LightGBM":
+            model = LGBMClassifier(
+                n_estimators=bp["n_estimators"],
+                max_depth=bp["max_depth"],
+                learning_rate=bp["lr"],
+                num_leaves=bp["num_leaves"],
+                min_child_samples=bp["min_child_samples"],
+                subsample=bp["subsample"],
+                colsample_bytree=bp["colsample"],
+                reg_alpha=bp["alpha"],
+                reg_lambda=bp["lam"],
+                random_state=RANDOM_STATE, n_jobs=-1, verbose=-1,
+            )
+        elif name == "CatBoost":
+            model = CatBoostClassifier(
+                iterations=bp["iterations"],
+                depth=bp["depth"],
+                learning_rate=bp["lr"],
+                l2_leaf_reg=bp["l2_leaf_reg"],
+                random_strength=bp["random_strength"],
+                bagging_temperature=bp["bagging_temperature"],
+                random_state=RANDOM_STATE, verbose=False, thread_count=-1,
+            )
         else:
             model = HistGradientBoostingClassifier(
                 max_iter=bp["max_iter"],
@@ -240,27 +302,44 @@ def train_and_optimise(
                 random_state=RANDOM_STATE,
             )
 
-        # Final fit with SMOTE on full training set
-        sm = SMOTE(random_state=RANDOM_STATE)
-        X_res, y_res = sm.fit_resample(X_train, y_train)
+        # Final fit on full training set
+        if apply_smote:
+            sm_enn = SMOTEENN(random_state=RANDOM_STATE)
+            X_res, y_res = sm_enn.fit_resample(X_train, y_train)
+        else:
+            X_res, y_res = X_train, y_train
         model.fit(X_res, y_res)
         best_models[name] = model
 
-    # ── 3. Build Soft-Voting Ensemble ─────────────
+    #  3. Build Ensembles (Voting & Stacking)
     print("\n[ENSEMBLE] Building Voting Classifier ...")
     estimators = [(name, model) for name, model in best_models.items()]
     ensemble = VotingClassifier(estimators=estimators, voting="soft")
     
-    sm = SMOTE(random_state=RANDOM_STATE)
-    X_res, y_res = sm.fit_resample(X_train, y_train)
+    if apply_smote:
+        sm_enn = SMOTEENN(random_state=RANDOM_STATE)
+        X_res, y_res = sm_enn.fit_resample(X_train, y_train)
+    else:
+        X_res, y_res = X_train, y_train
     ensemble.fit(X_res, y_res)
     best_models["Ensemble"] = ensemble
-    print("   [OK] Ensemble built and fitted.")
+    print("   [OK] Voting Ensemble built and fitted.")
 
-    # ── 4. Evaluate models on hold-out test set ──────────
-    print("\n" + "─" * 65)
+    print("\n[ENSEMBLE] Building Stacking Classifier ...")
+    stacking = StackingClassifier(
+        estimators=estimators,
+        final_estimator=LogisticRegression(random_state=RANDOM_STATE),
+        cv=5,
+        n_jobs=-1
+    )
+    stacking.fit(X_res, y_res)
+    best_models["Stacking"] = stacking
+    print("   [OK] Stacking Ensemble built and fitted.")
+
+    #  4. Evaluate models on hold-out test set 
+    print("\n" + "-" * 65)
     print("  HOLD-OUT TEST SET EVALUATION")
-    print("─" * 65)
+    print("-" * 65)
 
     results: Dict[str, Dict[str, float]] = {}
     for name, model in best_models.items():
@@ -283,8 +362,8 @@ def train_and_optimise(
             f"AUC={metrics['auc_roc']:.4f}  F1={metrics['f1']:.4f}"
         )
 
-    # ── 5. Select and persist the champion model ─────────────
-    champion_name = max(results, key=lambda k: results[k]["auc_roc"])
+    #  5. Select and persist the champion model based on hold-out accuracy
+    champion_name = max(results, key=lambda k: results[k]["accuracy"])
 
     champion_model = best_models[champion_name]
 
@@ -300,9 +379,9 @@ def train_and_optimise(
 
     # Print detailed classification report for champion
     y_pred_champ = champion_model.predict(X_test)
-    print(f"\n{'─'*65}")
-    print(f"  DETAILED REPORT — {champion_name}")
-    print(f"{'─'*65}")
+    print(f"\n{'-'*65}")
+    print(f"  DETAILED REPORT - {champion_name}")
+    print(f"{'-'*65}")
     print(classification_report(y_test, y_pred_champ, digits=4))
     print("Confusion Matrix:")
     print(confusion_matrix(y_test, y_pred_champ))
@@ -316,9 +395,7 @@ def train_and_optimise(
     }
 
 
-# ─────────────────────────────────────────────────────────────
 #  CLI entry point
-# ─────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     import argparse
 

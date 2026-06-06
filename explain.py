@@ -1,3 +1,7 @@
+# -*- coding: utf-8 -*-
+import sys, io
+sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+
 """
 Explainable AI (XAI) Module
 ============================
@@ -37,9 +41,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from config import MODEL_DIR, OUTPUT_DIR, DISEASE_CONFIGS
 
 
-# ═══════════════════════════════════════════════════════════════
 #  SHAP EXPLANATIONS
-# ═══════════════════════════════════════════════════════════════
 
 class SHAPExplainer:
     """
@@ -76,12 +78,28 @@ class SHAPExplainer:
     def get_shap_values(self, X: np.ndarray):
         """Compute SHAP values for given samples."""
         sv = self.explainer.shap_values(X)
-        # For binary classification TreeExplainer returns list of two arrays
-        if isinstance(sv, list) and len(sv) == 2:
-            return sv[1]   # positive-class SHAP values
+        
+        # 1. If it's a list, handle list-based binary output
+        if isinstance(sv, list):
+            if len(sv) == 2:
+                return sv[1]   # positive-class SHAP values
+            return sv[0] if len(sv) > 0 else sv
+            
+        # 2. If it's a numpy array, inspect its dimensions
+        import numpy as np
+        if isinstance(sv, np.ndarray):
+            # Shape might be (n_samples, n_features, n_classes)
+            if sv.ndim == 3 and sv.shape[2] == 2:
+                return sv[:, :, 1]  # positive class
+            # Shape might be (n_classes, n_samples, n_features)
+            if sv.ndim == 3 and sv.shape[0] == 2:
+                return sv[1]        # positive class
+            # Shape might be (n_samples, n_features)
+            return sv
+            
         return sv
 
-    # ── Global Importance ─────────────────────────────────────
+    #  Global Importance 
     def plot_global_importance(
         self, X: np.ndarray, max_display: int = 10, save: bool = True,
     ) -> plt.Figure:
@@ -110,7 +128,7 @@ class SHAPExplainer:
         if save:
             out = OUTPUT_DIR / f"{self.disease_type}_shap_global.png"
             fig.savefig(out, dpi=200, bbox_inches="tight")
-            print(f"[INFO] SHAP global plot → {out}")
+            print(f"[INFO] SHAP global plot -> {out}")
         return fig
 
     def plot_bar_importance(
@@ -137,7 +155,7 @@ class SHAPExplainer:
             fig.savefig(out, dpi=200, bbox_inches="tight")
         return fig
 
-    # ── Local (patient-level) Explanation ─────────────────────
+    #  Local (patient-level) Explanation 
     def plot_force_local(
         self,
         X_instance: np.ndarray,
@@ -237,9 +255,7 @@ class SHAPExplainer:
         return fig
 
 
-# ═══════════════════════════════════════════════════════════════
 #  LIME EXPLANATIONS
-# ═══════════════════════════════════════════════════════════════
 
 class LIMEExplainer:
     """
@@ -343,9 +359,7 @@ class LIMEExplainer:
         return explanation.as_html()
 
 
-# ═══════════════════════════════════════════════════════════════
 #  CONVENIENCE LOADERS
-# ═══════════════════════════════════════════════════════════════
 
 def load_explainers(
     disease_type: str = "diabetes",
@@ -382,9 +396,7 @@ def load_explainers(
     return shap_exp, lime_exp
 
 
-# ─────────────────────────────────────────────────────────────
 #  CLI entry point — generate all explanation plots
-# ─────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     import argparse
     from preprocess import preprocess_pipeline

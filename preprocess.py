@@ -31,15 +31,14 @@ from sklearn.impute import IterativeImputer
 from sklearn.preprocessing import StandardScaler
 from sklearn.model_selection import train_test_split
 from imblearn.over_sampling import SMOTE
+from imblearn.combine import SMOTEENN
 
 from config import (
     DATA_DIR, MODEL_DIR, RANDOM_STATE, TEST_SIZE, DISEASE_CONFIGS,
 )
 
 
-# ═══════════════════════════════════════════════════════════════
 #  SYNTHETIC DATA GENERATORS
-# ═══════════════════════════════════════════════════════════════
 
 def generate_synthetic_diabetes_data(n_samples: int = 2000) -> pd.DataFrame:
     """
@@ -135,9 +134,7 @@ def generate_synthetic_cvd_data(n_samples: int = 2000) -> pd.DataFrame:
     return df.sample(frac=1, random_state=RANDOM_STATE).reset_index(drop=True)
 
 
-# ═══════════════════════════════════════════════════════════════
 #  DATA LOADING
-# ═══════════════════════════════════════════════════════════════
 
 def load_data(
     disease_type: str = "diabetes",
@@ -157,12 +154,26 @@ def load_data(
         print(f"[INFO] Loading {disease_type} data from: {data_path}")
         return pd.read_csv(data_path, sep=';' if disease_type == 'cardiovascular' else ',')
 
-    default = DATA_DIR / f"{disease_type}_data.csv"
-    if default.exists():
-        print(f"[INFO] Loading {disease_type} data from: {default}")
-        return pd.read_csv(default, sep=';' if disease_type == 'cardiovascular' else ',')
+    # Mapping disease to candidate filenames (new and old)
+    file_mapping = {
+        "diabetes": ["diabetes.csv", "diabetes_data.csv"],
+        "cardiovascular": ["cardio_train.csv", "cardiovascular_data.csv"]
+    }
 
-    print(f"[INFO] Generating synthetic {disease_type} data …")
+    found_path = None
+    for filename in file_mapping.get(disease_type, []):
+        candidate = DATA_DIR / filename
+        if candidate.exists():
+            found_path = candidate
+            break
+
+    if found_path:
+        print(f"[INFO] Loading {disease_type} data from: {found_path}")
+        return pd.read_csv(found_path, sep=';' if disease_type == 'cardiovascular' else ',')
+
+    # Fallback to generating synthetic data if no files exist
+    default = DATA_DIR / f"{disease_type}_data.csv"
+    print(f"[INFO] Generating synthetic {disease_type} data ...")
     gen = (generate_synthetic_diabetes_data if disease_type == "diabetes"
            else generate_synthetic_cvd_data)
     df = gen(n_samples=2000)
@@ -171,22 +182,21 @@ def load_data(
     return df
 
 
-# ═══════════════════════════════════════════════════════════════
 #  MISSING VALUE IMPUTATION
-# ═══════════════════════════════════════════════════════════════
 
 def handle_missing_values(
     df: pd.DataFrame,
     disease_type: str = "diabetes",
 ) -> pd.DataFrame:
     """
-    Replace biologically impossible zeros with NaN, then apply
+    Replace biologically impossible values with NaN, then apply
     Iterative Imputation (MICE).
 
     Clinical Relevance:
-      A blood pressure or BMI of 0 is incompatible with life — these are
-      data-entry artefacts that must be treated as missing before
-      imputation.
+      A blood pressure or BMI of 0 is incompatible with life. Similarly, in the
+      cardiovascular dataset, blood pressures like 16000 or heights like 55 cm
+      are data-entry errors. We swap inverted BPs and treat outliers as missing
+      values to be imputed.
     """
     df = df.copy()
     cfg = DISEASE_CONFIGS[disease_type]
@@ -198,21 +208,86 @@ def handle_missing_values(
         for col in zero_missing:
             if col in df.columns:
                 df[col] = df[col].replace(0, np.nan)
+    elif disease_type == "cardiovascular":
+        # Convert values to float for precise operations and to avoid pandas errors
+        if "ap_hi" in df.columns:
+            df["ap_hi"] = df["ap_hi"].astype(float).abs()
+            # If ap_hi has a typo (e.g. 16000 or 1600), scale it back to normal range [80, 240]
+            df.loc[df["ap_hi"] >= 3000, "ap_hi"] /= 100.0
+            df.loc[df["ap_hi"] >= 300, "ap_hi"] /= 10.0
+            df.loc[df["ap_hi"] < 40, "ap_hi"] *= 10.0
+            # Replace remaining biologically impossible outliers with NaN for MICE imputation
+            df.loc[(df["ap_hi"] < 80) | (df["ap_hi"] > 240), "ap_hi"] = np.nan
 
-    feature_cols = [c for c in cfg["feature_columns"] if c in df.columns]
+        if "ap_lo" in df.columns:
+            df["ap_lo"] = df["ap_lo"].astype(float).abs()
+            # Scale back typos in diastolic BP
+            df.loc[df["ap_lo"] >= 3000, "ap_lo"] /= 100.0
+            df.loc[df["ap_lo"] >= 300, "ap_lo"] /= 10.0
+            df.loc[df["ap_lo"] < 30, "ap_lo"] *= 10.0
+            df.loc[(df["ap_lo"] < 40) | (df["ap_lo"] > 150), "ap_lo"] = np.nan
+
+        # Swap systolic and diastolic if they are inverted (data entry error)
+        if "ap_hi" in df.columns and "ap_lo" in df.columns:
+            swapped = df["ap_lo"] > df["ap_hi"]
+            if swapped.any():
+                df.loc[swapped, ["ap_hi", "ap_lo"]] = df.loc[swapped, ["ap_lo", "ap_hi"]].values
+
+        # Treat extreme heights and weights as missing
+        if "height" in df.columns:
+            df.loc[(df["height"] < 120) | (df["height"] > 220), "height"] = np.nan
+        if "weight" in df.columns:
+            df.loc[(df["weight"] < 35) | (df["weight"] > 180), "weight"] = np.nan
+
+    # Use raw features for imputation since engineered features are calculated later
+    feature_cols = [c for c in cfg["raw_feature_columns"] if c in df.columns]
     imputer = IterativeImputer(
         max_iter=20,
         random_state=RANDOM_STATE,
         sample_posterior=False,
     )
     df[feature_cols] = imputer.fit_transform(df[feature_cols])
-    print(f"[INFO] Imputed missing values for {len(feature_cols)} features")
+    print(f"[INFO] Cleaned and imputed missing values for {len(feature_cols)} features")
     return df
 
 
-# ═══════════════════════════════════════════════════════════════
+def engineer_features(df: pd.DataFrame, disease_type: str) -> pd.DataFrame:
+    """
+    Appends clinically relevant calculated and interaction features
+    to the dataset to provide stronger signal to the estimators.
+    """
+    df = df.copy()
+    if disease_type == "diabetes":
+        # Insulin to Glucose ratio (avoiding division by zero)
+        df["Insulin_Glucose_Ratio"] = df["Insulin"] / (df["Glucose"] + 1e-5)
+        # Metabolic syndrome proxies and age interactions
+        df["Age_BMI_Interaction"] = df["Age"] * df["BMI"]
+        df["Glucose_Age_Interaction"] = df["Glucose"] * df["Age"]
+        df["BMI_BP_Interaction"] = df["BMI"] * df["BloodPressure"]
+        df["Adiposity_Index"] = df["SkinThickness"] / (df["BMI"] + 1e-5)
+    elif disease_type == "cardiovascular":
+        # Swap systolic and diastolic in case they are inverted (e.g. from user input in app)
+        if "ap_hi" in df.columns and "ap_lo" in df.columns:
+            swapped = df["ap_lo"] > df["ap_hi"]
+            if swapped.any():
+                df.loc[swapped, ["ap_hi", "ap_lo"]] = df.loc[swapped, ["ap_lo", "ap_hi"]].values
+
+        # BMI = weight (kg) / (height (m) ^ 2)
+        df["BMI"] = df["weight"] / ((df["height"] / 100.0) ** 2)
+        # Pulse Pressure = Systolic BP - Diastolic BP
+        df["PulsePressure"] = df["ap_hi"] - df["ap_lo"]
+        # Mean Arterial Pressure (MAP) = Diastolic + (Pulse Pressure / 3)
+        df["MeanArterialPressure"] = df["ap_lo"] + (df["ap_hi"] - df["ap_lo"]) / 3.0
+        # Age in years instead of days
+        df["Age_Years"] = df["age"] / 365.25
+        # Hypertension stage binary indicator (systolic >= 130 or diastolic >= 80)
+        df["Is_Hypertensive"] = ((df["ap_hi"] >= 130) | (df["ap_lo"] >= 80)).astype(int)
+        # Cholesterol and glucose interaction
+        df["Chol_Gluc_Interaction"] = df["cholesterol"] * df["gluc"]
+    return df
+
+
 #  FULL PREPROCESSING PIPELINE
-# ═══════════════════════════════════════════════════════════════
 
 def preprocess_pipeline(
     disease_type: str = "diabetes",
@@ -234,8 +309,11 @@ def preprocess_pipeline(
     df = load_data(disease_type, data_path)
     print(f"[INFO] Loaded {len(df)} samples, {df.shape[1]} columns")
 
-    # 2. Impute
+    # 2. Impute missing values in raw features
     df = handle_missing_values(df, disease_type)
+
+    # 2b. Clinical Feature Engineering
+    df = engineer_features(df, disease_type)
 
     # 3. Separate features / target
     feature_cols = [c for c in cfg["feature_columns"] if c in df.columns]
@@ -259,14 +337,14 @@ def preprocess_pipeline(
     # Persist scaler for inference
     scaler_path = MODEL_DIR / f"{disease_type}_scaler.pkl"
     joblib.dump(scaler, scaler_path)
-    print(f"[INFO] Scaler saved → {scaler_path}")
+    print(f"[INFO] Scaler saved -> {scaler_path}")
 
-    # 6. SMOTE — training set only
+    # 6. SMOTEENN — training set only
     if apply_smote:
-        smote = SMOTE(random_state=RANDOM_STATE)
-        X_train, y_train = smote.fit_resample(X_train, y_train)
+        smote_enn = SMOTEENN(random_state=RANDOM_STATE)
+        X_train, y_train = smote_enn.fit_resample(X_train, y_train)
         print(
-            f"[INFO] SMOTE applied — training set resampled to "
+            f"[INFO] SMOTEENN applied — training set resampled to "
             f"{X_train.shape[0]} samples (balanced)"
         )
 
@@ -281,9 +359,7 @@ def preprocess_pipeline(
     }
 
 
-# ─────────────────────────────────────────────────────────────
 #  CLI entry point
-# ─────────────────────────────────────────────────────────────
 if __name__ == "__main__":
     import argparse
 

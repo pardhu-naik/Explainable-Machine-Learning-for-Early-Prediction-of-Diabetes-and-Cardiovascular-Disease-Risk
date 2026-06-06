@@ -9,9 +9,7 @@ parameters are defined here for single-source-of-truth maintenance.
 import os
 from pathlib import Path
 
-# ─────────────────────────────────────────────────────────────
 # Project Paths
-# ─────────────────────────────────────────────────────────────
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
 MODEL_DIR = BASE_DIR / "models"
@@ -20,29 +18,30 @@ OUTPUT_DIR = BASE_DIR / "outputs"
 for d in [DATA_DIR, MODEL_DIR, OUTPUT_DIR]:
     d.mkdir(exist_ok=True)
 
-# ─────────────────────────────────────────────────────────────
 # Reproducibility
-# ─────────────────────────────────────────────────────────────
 RANDOM_STATE = 42
 
-# ─────────────────────────────────────────────────────────────
 # Training Settings
-# ─────────────────────────────────────────────────────────────
 N_SPLITS = 5            # Stratified K-Fold splits
 TEST_SIZE = 0.20        # Hold-out test ratio
-OPTUNA_N_TRIALS = 10    # Bayesian optimisation trials per model
-OPTUNA_TIMEOUT = 60     # Max seconds per Optuna study
+OPTUNA_N_TRIALS = 15    # Bayesian optimisation trials per model
+OPTUNA_TIMEOUT = 120     # Max seconds per Optuna study
 
-# ─────────────────────────────────────────────────────────────
 # Disease-Specific Feature Configurations
-# ─────────────────────────────────────────────────────────────
 DISEASE_CONFIGS = {
-    # ── Diabetes (based on Pima Indians clinical study) ──────
+    #  Diabetes (based on Pima Indians clinical study) 
     "diabetes": {
         "target_column": "Outcome",
+        "raw_feature_columns": [
+            "Pregnancies", "Glucose", "BloodPressure", "SkinThickness",
+            "Insulin", "BMI", "DiabetesPedigreeFunction", "Age",
+        ],
         "feature_columns": [
             "Pregnancies", "Glucose", "BloodPressure", "SkinThickness",
             "Insulin", "BMI", "DiabetesPedigreeFunction", "Age",
+            "Insulin_Glucose_Ratio", "Age_BMI_Interaction", "Glucose_Age_Interaction",
+            "BMI_BP_Interaction", "Adiposity_Index",
+            "Log_Insulin", "Log_DPF", "Age_Bin", "BMI_Bin", "Pregnancies_Squared"
         ],
         "feature_descriptions": {
             "Pregnancies": "Number of pregnancies (gestational diabetes risk)",
@@ -68,12 +67,19 @@ DISEASE_CONFIGS = {
         "positive_label": "Diabetic",
         "negative_label": "Non-Diabetic",
     },
-    # ── Cardiovascular Disease (UCI / Framingham style) ──────
+    #  Cardiovascular Disease (UCI / Framingham style) 
     "cardiovascular": {
         "target_column": "cardio",
-        "feature_columns": [
+        "raw_feature_columns": [
             "age", "gender", "height", "weight", "ap_hi", "ap_lo",
             "cholesterol", "gluc", "smoke", "alco", "active"
+        ],
+        "feature_columns": [
+            "age", "gender", "height", "weight", "ap_hi", "ap_lo",
+            "cholesterol", "gluc", "smoke", "alco", "active",
+            "BMI", "PulsePressure", "MeanArterialPressure", "Age_Years",
+            "Is_Hypertensive", "Chol_Gluc_Interaction",
+            "Log_Cholesterol", "Log_Glucose", "Age_Bin", "BMI_Bin", "BP_Interaction"
         ],
         "feature_descriptions": {
             "age": "Patient age in days",

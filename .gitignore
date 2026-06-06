@@ -36,3 +36,7 @@ data/*.zip
 .Trashes
 ehthumbs.db
 Thumbs.db
+
+# Catboost temporary files
+catboost_info/
+
